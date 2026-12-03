@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "1234"
+      POSTGRES_DB: fantasy
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d fantasy"]
+      interval: 5s
+      retries: 10
+  # Throwaway DB for `npm run test:integration` (tmpfs: wiped on restart). The name must contain "test".
+  db-test:
+    image: postgres:16
+    profiles: [test]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "1234"
+      POSTGRES_DB: fantasy_test
+    ports: ["5433:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d fantasy_test"]
+      interval: 3s
+      retries: 20
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://postgres:1234@db:5432/fantasy?schema=public
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ["3000:3000"]
+volumes:
+  pgdata:

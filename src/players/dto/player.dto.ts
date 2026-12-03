@@ -1,0 +1,52 @@
+import { Type } from 'class-transformer';
+import { ApplicationStatus, LinkRequestStatus, Position, PlayerEligibility } from '@prisma/client';
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+
+export class CreatePlayerDto {
+  @IsString() @MinLength(2) @MaxLength(60) name!: string;
+  @IsEnum(Position) primaryPosition!: Position;
+  @IsOptional() @IsEnum(Position) secondaryPosition?: Position;
+  /** hundredths on a 0-10 scale: 650 = 6.50 */
+  @IsInt() @Min(0) @Max(1000) ratingCenti!: number;
+  /** 1 credit = 100 units */
+  @IsInt() @Min(0) priceUnits!: number;
+  @IsOptional() @IsUUID() linkedUserId?: string;
+}
+export class UpdatePlayerDto {
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(60) name?: string;
+  @IsOptional() @IsEnum(Position) primaryPosition?: Position;
+  /** send null to clear */
+  @IsOptional() @IsEnum(Position) secondaryPosition?: Position | null;
+  @IsOptional() @IsInt() @Min(0) @Max(1000) ratingCenti?: number;
+  @IsOptional() @IsInt() @Min(0) priceUnits?: number;
+  @IsOptional() @IsEnum(PlayerEligibility) eligibility?: PlayerEligibility;
+  @IsOptional() @IsString() @MaxLength(200) reason?: string;
+}
+export class ListPlayersQuery {
+  @IsOptional() @IsEnum(Position) position?: Position;
+  @IsOptional() @IsEnum(PlayerEligibility) eligibility?: PlayerEligibility;
+  @IsOptional() @IsString() @MaxLength(60) q?: string;
+  @IsOptional() @Type(() => Boolean) @IsBoolean() includeArchived?: boolean;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+}
+export class ApplyDto {
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
+}
+export class ApproveApplicationDto {
+  /** defaults to the applicant's display name */
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(60) name?: string;
+  @IsEnum(Position) primaryPosition!: Position;
+  @IsOptional() @IsEnum(Position) secondaryPosition?: Position;
+  @IsInt() @Min(0) @Max(1000) ratingCenti!: number;
+  @IsInt() @Min(0) priceUnits!: number;
+}
+export class DecisionDto {
+  @IsOptional() @IsString() @MaxLength(300) decisionNote?: string;
+}
+export class ListApplicationsQuery {
+  @IsOptional() @IsEnum(ApplicationStatus) status?: ApplicationStatus;
+}
+export class ListLinkRequestsQuery {
+  @IsOptional() @IsEnum(LinkRequestStatus) status?: LinkRequestStatus;
+}

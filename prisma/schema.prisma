@@ -1,0 +1,788 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Conventions
+//  - Virtual money: integer "units" (1 credit = 100 units). Never floats.
+//  - Points: integer "centipoints" (1 point = 100). Never floats.
+//  - Ratings: integer hundredths.
+//  - All timestamps are timestamptz (UTC).
+//  - Historical entities are archived (archivedAt), never hard-deleted.
+//  - Cross-record invariants that Prisma cannot express live in
+//    prisma/sql/integrity.sql (applied as a migration after init).
+// ---------------------------------------------------------------------------
+
+enum Position {
+  GK
+  DEF
+  MID
+  ST
+}
+enum LeagueStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+enum LeagueRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+enum ApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+enum PlayerSource {
+  APPLICATION
+  ADMIN_CREATED
+}
+enum PlayerEligibility {
+  ELIGIBLE
+  INELIGIBLE
+  ARCHIVED
+}
+enum LinkRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+enum SquadSlotType {
+  STARTER
+  SUBSTITUTE
+}
+enum GameweekStatus {
+  UPCOMING
+  OPEN
+  LOCKED
+  SCORING
+  FINALIZED
+}
+enum ReservationStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+  CLOSED
+}
+enum RsvpStatus {
+  IN
+  NOT_SURE
+  OUT
+}
+enum MatchStatus {
+  SCHEDULED
+  LINEUP_FINALIZED
+  IN_PROGRESS
+  COMPLETED
+  SCORED
+  CANCELLED
+}
+enum MatchSide {
+  A
+  B
+}
+enum LineupRole {
+  STARTER
+  SUBSTITUTE
+}
+enum StatStatus {
+  SUBMITTED
+  CONFIRMED
+  DISPUTED
+}
+enum CardType {
+  TRIPLE_CAPTAIN
+  WILDCARD
+  FREE_HIT
+  BENCH_BOOST
+}
+enum CardSource {
+  SEASON_GRANT
+  ADMIN_GRANT
+  ACHIEVEMENT
+}
+enum MarketUpdateStatus {
+  PREVIEW
+  PUBLISHED
+  SUPERSEDED
+}
+
+// ----------------------------- Auth & users --------------------------------
+
+model User {
+  id              String    @id @default(uuid()) @db.Uuid
+  email           String    @unique // stored lower-cased by the service
+  passwordHash    String
+  emailVerifiedAt DateTime? @db.Timestamptz
+  createdAt       DateTime  @default(now()) @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @db.Timestamptz
+  deletedAt       DateTime? @db.Timestamptz
+
+  profile         UserProfile?
+  sessions        AuthSession[]
+  verifyTokens    EmailVerificationToken[]
+  resetTokens     PasswordResetToken[]
+  memberships     LeagueMembership[]
+  ownedLeagues    League[]  @relation("LeagueOwner")
+  teams           FantasyTeam[]
+  applications    PlayerApplication[]
+  notifications   Notification[]
+}
+
+model UserProfile {
+  userId      String   @id @db.Uuid
+  displayName String
+  username    String?  @unique
+  imageKey    String? // generated storage key, never a client path
+  bio         String?
+  updatedAt   DateTime @updatedAt @db.Timestamptz
+  user        User     @relation(fields: [userId], references: [id])
+}
+
+// Refresh-token rotation with reuse detection: every rotation stays in the same
+// familyId; presenting an already-rotated token revokes the whole family.
+model AuthSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  familyId         String    @db.Uuid
+  refreshTokenHash String    @unique
+  replacedById     String?   @db.Uuid
+  expiresAt        DateTime  @db.Timestamptz
+  revokedAt        DateTime? @db.Timestamptz
+  userAgent        String?
+  ip               String?
+  createdAt        DateTime  @default(now()) @db.Timestamptz
+  user             User      @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz
+  usedAt    DateTime? @db.Timestamptz
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz
+  usedAt    DateTime? @db.Timestamptz
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+// ------------------------------ Leagues ------------------------------------
+
+model League {
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  ownerId     String       @db.Uuid
+  inviteCode  String       @unique
+  status      LeagueStatus @default(DRAFT)
+  activatedAt DateTime?    @db.Timestamptz
+  createdAt   DateTime     @default(now()) @db.Timestamptz
+  updatedAt   DateTime     @updatedAt @db.Timestamptz
+  archivedAt  DateTime?    @db.Timestamptz
+
+  owner         User                       @relation("LeagueOwner", fields: [ownerId], references: [id])
+  memberships   LeagueMembership[]
+  players       Player[]
+  applications  PlayerApplication[]
+  teams         FantasyTeam[]
+  gameweeks     Gameweek[]
+  reservations  Reservation[]
+  matches       Match[]
+  overrides     LeagueRuleOverride[]
+  ruleVersions  RuleConfigurationVersion[]
+  marketUpdates MarketUpdate[]
+  awards        WeeklyAward[]
+  auditLogs     AuditLog[]
+}
+
+model LeagueMembership {
+  id       String     @id @default(uuid()) @db.Uuid
+  leagueId String     @db.Uuid
+  userId   String     @db.Uuid
+  role     LeagueRole @default(MEMBER)
+  joinedAt DateTime   @default(now()) @db.Timestamptz
+  leftAt   DateTime?  @db.Timestamptz
+  league   League     @relation(fields: [leagueId], references: [id])
+  user     User       @relation(fields: [userId], references: [id])
+
+  @@unique([leagueId, userId])
+  @@index([userId])
+}
+
+// ------------------------------ Real players -------------------------------
+
+model Player {
+  id                String            @id @default(uuid()) @db.Uuid
+  leagueId          String            @db.Uuid
+  // Explicit, verified account link. NEVER inferred from names.
+  linkedUserId      String?           @db.Uuid
+  name              String
+  imageKey          String?
+  primaryPosition   Position
+  secondaryPosition Position?
+  ratingCenti       Int
+  priceUnits        Int
+  source            PlayerSource
+  eligibility       PlayerEligibility @default(ELIGIBLE)
+  createdAt         DateTime          @default(now()) @db.Timestamptz
+  archivedAt        DateTime?         @db.Timestamptz
+  league            League            @relation(fields: [leagueId], references: [id])
+
+  squadSlots   FantasySquadSlot[]
+  lineups      MatchLineup[]
+  statistics   MatchStatistic[]
+  points       PlayerPoints[]
+  priceHistory PlayerPriceHistory[]
+  ratingHistory PlayerRatingHistory[]
+  positionHistory PlayerPositionHistory[]
+  linkRequests PlayerLinkRequest[]
+  awards       WeeklyAward[]
+
+  // one real-player identity per user per league (NULLs are distinct in Postgres)
+  @@unique([leagueId, linkedUserId])
+  @@index([leagueId, eligibility])
+}
+
+model PlayerApplication {
+  id          String            @id @default(uuid()) @db.Uuid
+  leagueId    String            @db.Uuid
+  userId      String            @db.Uuid
+  status      ApplicationStatus @default(PENDING)
+  note        String?
+  decidedById String?           @db.Uuid
+  decidedAt   DateTime?         @db.Timestamptz
+  decisionNote String?
+  createdAt   DateTime          @default(now()) @db.Timestamptz
+  league      League            @relation(fields: [leagueId], references: [id])
+  user        User              @relation(fields: [userId], references: [id])
+
+  @@index([leagueId, status])
+  @@index([userId])
+  // partial unique (one PENDING per user+league) lives in integrity.sql
+}
+
+// Safe linking of a manually-created player to a later-registered account.
+model PlayerLinkRequest {
+  id          String            @id @default(uuid()) @db.Uuid
+  playerId    String            @db.Uuid
+  userId      String            @db.Uuid
+  status      LinkRequestStatus @default(PENDING)
+  decidedById String?           @db.Uuid
+  decidedAt   DateTime?         @db.Timestamptz
+  createdAt   DateTime          @default(now()) @db.Timestamptz
+  player      Player            @relation(fields: [playerId], references: [id])
+
+  @@index([playerId, status])
+}
+
+model PlayerPositionHistory {
+  id          String    @id @default(uuid()) @db.Uuid
+  playerId    String    @db.Uuid
+  oldPrimary  Position
+  newPrimary  Position
+  oldSecondary Position?
+  newSecondary Position?
+  changedById String    @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz
+  player      Player    @relation(fields: [playerId], references: [id])
+
+  @@index([playerId, createdAt])
+}
+
+// --------------------------- Rule configuration ----------------------------
+
+// Immutable (enforced by trigger). A new publish = a new row.
+model GlobalRuleConfiguration {
+  id          String   @id @default(uuid()) @db.Uuid
+  version     Int      @unique
+  snapshot    Json
+  snapshotHash String
+  isActive    Boolean  @default(false)
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz
+}
+
+model LeagueRuleOverride {
+  id          String   @id @default(uuid()) @db.Uuid
+  leagueId    String   @db.Uuid
+  version     Int
+  overrides   Json // validated partial; resolved snapshot stored separately
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  league      League   @relation(fields: [leagueId], references: [id])
+
+  @@unique([leagueId, version])
+}
+
+// Fully-resolved effective configuration, referenced by gameweeks & scoring.
+model RuleConfigurationVersion {
+  id            String   @id @default(uuid()) @db.Uuid
+  leagueId      String   @db.Uuid
+  version       Int
+  globalVersion Int
+  overrideVersion Int?
+  resolved      Json
+  snapshotHash  String
+  createdById   String   @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz
+  league        League   @relation(fields: [leagueId], references: [id])
+
+  gameweeks     Gameweek[]
+  playerPoints  PlayerPoints[]
+  teamPoints    TeamGameweekPoints[]
+  transfers     Transfer[]
+
+  @@unique([leagueId, version])
+}
+
+// ------------------------------ Gameweeks ----------------------------------
+
+model Gameweek {
+  id               String         @id @default(uuid()) @db.Uuid
+  leagueId         String         @db.Uuid
+  number           Int
+  startsAt         DateTime       @db.Timestamptz
+  endsAt           DateTime       @db.Timestamptz
+  transferDeadline DateTime       @db.Timestamptz
+  status           GameweekStatus @default(UPCOMING)
+  marketLocked     Boolean        @default(false)
+  lockedAt         DateTime?      @db.Timestamptz
+  ruleVersionId    String         @db.Uuid
+  resultsPublishedAt DateTime?    @db.Timestamptz
+  league           League         @relation(fields: [leagueId], references: [id])
+  ruleVersion      RuleConfigurationVersion @relation(fields: [ruleVersionId], references: [id])
+
+  matches        Match[]
+  transfers      Transfer[]
+  captains       CaptainSelection[]
+  squadSnapshots GameweekSquadSnapshot[]
+  cardUsages     FantasyCardUsage[]
+  teamPoints     TeamGameweekPoints[]
+  playerPoints   PlayerPoints[]
+  awards         WeeklyAward[]
+
+  @@unique([leagueId, number])
+  @@index([leagueId, status])
+}
+
+// ---------------------------- Fantasy teams --------------------------------
+
+model FantasyTeam {
+  id          String   @id @default(uuid()) @db.Uuid
+  leagueId    String   @db.Uuid
+  ownerId     String   @db.Uuid
+  name        String
+  budgetUnits Int // CHECK >= 0 in integrity.sql
+  version     Int      @default(0) // optimistic concurrency token
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  league      League   @relation(fields: [leagueId], references: [id])
+  owner       User     @relation(fields: [ownerId], references: [id])
+
+  slots     FantasySquadSlot[]
+  transfers Transfer[]
+  captains  CaptainSelection[]
+  snapshots GameweekSquadSnapshot[]
+  inventory FantasyCardInventory[]
+  cardUsages FantasyCardUsage[]
+  points    TeamGameweekPoints[]
+
+  @@unique([leagueId, ownerId])
+}
+
+model FantasySquadSlot {
+  id               String        @id @default(uuid()) @db.Uuid
+  teamId           String        @db.Uuid
+  playerId         String        @db.Uuid
+  slot             SquadSlotType
+  assignedPosition Position
+  team             FantasyTeam   @relation(fields: [teamId], references: [id])
+  player           Player        @relation(fields: [playerId], references: [id])
+
+  @@unique([teamId, playerId])
+  @@index([teamId])
+}
+
+// Frozen at gameweek lock; scoring reads ONLY this, never the live squad.
+// Also the mechanism that lets Free Hit restore the original squad.
+model GameweekSquadSnapshot {
+  id               String        @id @default(uuid()) @db.Uuid
+  teamId           String        @db.Uuid
+  gameweekId       String        @db.Uuid
+  playerId         String        @db.Uuid
+  slot             SquadSlotType
+  assignedPosition Position
+  team             FantasyTeam   @relation(fields: [teamId], references: [id])
+  gameweek         Gameweek      @relation(fields: [gameweekId], references: [id])
+
+  @@unique([teamId, gameweekId, playerId])
+}
+
+model CaptainSelection {
+  id         String      @id @default(uuid()) @db.Uuid
+  teamId     String      @db.Uuid
+  gameweekId String      @db.Uuid
+  playerId   String      @db.Uuid
+  createdAt  DateTime    @default(now()) @db.Timestamptz
+  team       FantasyTeam @relation(fields: [teamId], references: [id])
+  gameweek   Gameweek    @relation(fields: [gameweekId], references: [id])
+
+  @@unique([teamId, gameweekId]) // at most one captain per team per gameweek
+}
+
+// Append-only ledger (UPDATE/DELETE blocked by trigger). Prices are SNAPSHOTS.
+model Transfer {
+  id                String   @id @default(uuid()) @db.Uuid
+  teamId            String   @db.Uuid
+  gameweekId        String   @db.Uuid
+  playerInId        String?  @db.Uuid
+  playerOutId       String?  @db.Uuid
+  priceInUnits      Int?
+  priceOutUnits     Int?
+  budgetBeforeUnits Int
+  budgetAfterUnits  Int
+  budgetDeltaUnits  Int
+  consumesTransfer  Boolean
+  isFree            Boolean
+  penaltyPoints     Int
+  ruleVersionId     String   @db.Uuid
+  idempotencyKey    String
+  reversesTransferId String? @db.Uuid // compensating entry, never an edit
+  actorId           String   @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamptz
+  team              FantasyTeam @relation(fields: [teamId], references: [id])
+  gameweek          Gameweek @relation(fields: [gameweekId], references: [id])
+  ruleVersion       RuleConfigurationVersion @relation(fields: [ruleVersionId], references: [id])
+
+  @@unique([teamId, idempotencyKey])
+  @@index([teamId, gameweekId])
+}
+
+// ------------------------- Reservations & matches --------------------------
+
+model Reservation {
+  id           String            @id @default(uuid()) @db.Uuid
+  leagueId     String            @db.Uuid
+  title        String
+  location     String
+  startsAt     DateTime          @db.Timestamptz
+  timezone     String // IANA zone for display; instants are stored in UTC
+  rsvpDeadline DateTime          @db.Timestamptz
+  instructions String?
+  status       ReservationStatus @default(DRAFT)
+  createdById  String            @db.Uuid
+  createdAt    DateTime          @default(now()) @db.Timestamptz
+  league       League            @relation(fields: [leagueId], references: [id])
+  responses    ReservationResponse[]
+  matches      Match[]
+
+  @@index([leagueId, startsAt])
+}
+
+model ReservationResponse {
+  id            String      @id @default(uuid()) @db.Uuid
+  reservationId String      @db.Uuid
+  playerId      String      @db.Uuid
+  status        RsvpStatus
+  updatedAt     DateTime    @updatedAt @db.Timestamptz
+  reservation   Reservation @relation(fields: [reservationId], references: [id])
+
+  @@unique([reservationId, playerId])
+}
+
+model Match {
+  id            String      @id @default(uuid()) @db.Uuid
+  leagueId      String      @db.Uuid
+  gameweekId    String      @db.Uuid
+  reservationId String?     @db.Uuid
+  status        MatchStatus @default(SCHEDULED)
+  scheduledAt   DateTime    @db.Timestamptz
+  scoreA        Int?
+  scoreB        Int?
+  createdAt     DateTime    @default(now()) @db.Timestamptz
+  league        League      @relation(fields: [leagueId], references: [id])
+  gameweek      Gameweek    @relation(fields: [gameweekId], references: [id])
+  reservation   Reservation? @relation(fields: [reservationId], references: [id])
+
+  teams       MatchTeam[]
+  lineups     MatchLineup[]
+  statistics  MatchStatistic[]
+  submissions MatchStatisticSubmission[]
+  points      PlayerPoints[]
+
+  @@index([leagueId, gameweekId])
+}
+
+model MatchTeam {
+  id      String      @id @default(uuid()) @db.Uuid
+  matchId String      @db.Uuid
+  side    MatchSide
+  match   Match       @relation(fields: [matchId], references: [id])
+  lineups MatchLineup[]
+
+  @@unique([matchId, side])
+}
+
+model MatchLineup {
+  id          String     @id @default(uuid()) @db.Uuid
+  matchId     String     @db.Uuid
+  matchTeamId String     @db.Uuid
+  playerId    String     @db.Uuid
+  role        LineupRole
+  match       Match      @relation(fields: [matchId], references: [id])
+  matchTeam   MatchTeam  @relation(fields: [matchTeamId], references: [id])
+  player      Player     @relation(fields: [playerId], references: [id])
+
+  // a player can never appear on both sides (or twice) in one match
+  @@unique([matchId, playerId])
+  @@index([matchTeamId])
+}
+
+// Independent submissions per admin; never silently overwritten.
+model MatchStatisticSubmission {
+  id          String   @id @default(uuid()) @db.Uuid
+  matchId     String   @db.Uuid
+  playerId    String   @db.Uuid
+  submittedById String @db.Uuid
+  payload     Json
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  match       Match    @relation(fields: [matchId], references: [id])
+
+  @@index([matchId, playerId])
+}
+
+// Official (confirmed) raw stats. Independent of fantasy points.
+model MatchStatistic {
+  id                   String     @id @default(uuid()) @db.Uuid
+  matchId              String     @db.Uuid
+  playerId             String     @db.Uuid
+  minutesPlayed        Int        @default(0)
+  started              Boolean    @default(false)
+  goals                Int        @default(0)
+  assists              Int        @default(0)
+  cleanSheet           Boolean    @default(false)
+  saves                Int        @default(0)
+  penaltiesSaved       Int        @default(0)
+  goalsConceded        Int        @default(0)
+  defensiveContributions Int      @default(0)
+  yellowCards          Int        @default(0)
+  redCards             Int        @default(0)
+  ownGoals             Int        @default(0)
+  extra                Json? // additional configurable events
+  status               StatStatus @default(CONFIRMED)
+  revision             Int        @default(1)
+  confirmedById        String     @db.Uuid
+  updatedAt            DateTime   @updatedAt @db.Timestamptz
+  match                Match      @relation(fields: [matchId], references: [id])
+  player               Player     @relation(fields: [playerId], references: [id])
+
+  points PlayerPoints[]
+
+  @@unique([matchId, playerId])
+}
+
+// --------------------------------- Scoring ---------------------------------
+
+// Real-player base points per match (before any captain/card effects).
+model PlayerPoints {
+  id                 String   @id @default(uuid()) @db.Uuid
+  matchId            String   @db.Uuid
+  gameweekId         String   @db.Uuid
+  playerId           String   @db.Uuid
+  statisticId        String   @db.Uuid
+  statisticRevision  Int
+  ruleVersionId      String   @db.Uuid
+  calculationVersion Int
+  components         Json
+  baseCentipoints    Int
+  isCurrent          Boolean  @default(true)
+  createdAt          DateTime @default(now()) @db.Timestamptz
+  match              Match    @relation(fields: [matchId], references: [id])
+  gameweek           Gameweek @relation(fields: [gameweekId], references: [id])
+  player             Player   @relation(fields: [playerId], references: [id])
+  statistic          MatchStatistic @relation(fields: [statisticId], references: [id])
+  ruleVersion        RuleConfigurationVersion @relation(fields: [ruleVersionId], references: [id])
+
+  // retrying the same job can never create a second row
+  @@unique([matchId, playerId, calculationVersion])
+  @@index([gameweekId, playerId, isCurrent])
+}
+
+model TeamGameweekPoints {
+  id                   String   @id @default(uuid()) @db.Uuid
+  teamId               String   @db.Uuid
+  gameweekId           String   @db.Uuid
+  calculationVersion   Int
+  ruleVersionId        String   @db.Uuid
+  playersCentipoints   Int
+  transferPenaltyCentipoints Int
+  totalCentipoints     Int
+  breakdown            Json // per-player multiplier, rule applied, cards
+  isCurrent            Boolean  @default(true)
+  createdAt            DateTime @default(now()) @db.Timestamptz
+  team                 FantasyTeam @relation(fields: [teamId], references: [id])
+  gameweek             Gameweek @relation(fields: [gameweekId], references: [id])
+  ruleVersion          RuleConfigurationVersion @relation(fields: [ruleVersionId], references: [id])
+
+  @@unique([teamId, gameweekId, calculationVersion])
+  @@index([gameweekId, isCurrent, totalCentipoints(sort: Desc)])
+}
+
+// ---------------------------------- Cards ----------------------------------
+
+model FantasyCardDefinition {
+  id        String   @id @default(uuid()) @db.Uuid
+  type      CardType @unique
+  name      String
+  config    Json
+  isActive  Boolean  @default(true)
+  inventory FantasyCardInventory[]
+}
+
+model FantasyCardInventory {
+  id           String   @id @default(uuid()) @db.Uuid
+  teamId       String   @db.Uuid
+  definitionId String   @db.Uuid
+  source       CardSource
+  grantedById  String?  @db.Uuid
+  grantedAt    DateTime @default(now()) @db.Timestamptz
+  consumedAt   DateTime? @db.Timestamptz
+  team         FantasyTeam @relation(fields: [teamId], references: [id])
+  definition   FantasyCardDefinition @relation(fields: [definitionId], references: [id])
+  usage        FantasyCardUsage?
+
+  @@index([teamId])
+}
+
+model FantasyCardUsage {
+  id             String   @id @default(uuid()) @db.Uuid
+  inventoryId    String   @unique @db.Uuid // a card item can be consumed once
+  teamId         String   @db.Uuid
+  gameweekId     String   @db.Uuid
+  idempotencyKey String
+  activatedAt    DateTime @default(now()) @db.Timestamptz
+  inventory      FantasyCardInventory @relation(fields: [inventoryId], references: [id])
+  team           FantasyTeam @relation(fields: [teamId], references: [id])
+  gameweek       Gameweek @relation(fields: [gameweekId], references: [id])
+
+  @@unique([teamId, idempotencyKey])
+  @@index([teamId, gameweekId])
+}
+
+// ------------------------------ Market -------------------------------------
+
+model MarketUpdate {
+  id          String             @id @default(uuid()) @db.Uuid
+  leagueId    String             @db.Uuid
+  periodStart DateTime           @db.Timestamptz
+  periodEnd   DateTime           @db.Timestamptz
+  status      MarketUpdateStatus @default(PREVIEW)
+  params      Json
+  createdById String?            @db.Uuid
+  publishedAt DateTime?          @db.Timestamptz
+  league      League             @relation(fields: [leagueId], references: [id])
+  prices      PlayerPriceHistory[]
+  ratings     PlayerRatingHistory[]
+
+  // scheduled job re-runs for the same period collapse into this row
+  @@unique([leagueId, periodEnd])
+}
+
+model PlayerPriceHistory {
+  id             String   @id @default(uuid()) @db.Uuid
+  playerId       String   @db.Uuid
+  marketUpdateId String?  @db.Uuid
+  oldPriceUnits  Int
+  newPriceUnits  Int
+  reason         String
+  changedById    String?  @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz
+  player         Player   @relation(fields: [playerId], references: [id])
+  marketUpdate   MarketUpdate? @relation(fields: [marketUpdateId], references: [id])
+
+  @@unique([marketUpdateId, playerId]) // same adjustment can't apply twice
+  @@index([playerId, createdAt])
+}
+
+model PlayerRatingHistory {
+  id             String   @id @default(uuid()) @db.Uuid
+  playerId       String   @db.Uuid
+  marketUpdateId String?  @db.Uuid
+  oldRatingCenti Int
+  newRatingCenti Int
+  reason         String
+  changedById    String?  @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz
+  player         Player   @relation(fields: [playerId], references: [id])
+  marketUpdate   MarketUpdate? @relation(fields: [marketUpdateId], references: [id])
+
+  @@unique([marketUpdateId, playerId])
+  @@index([playerId, createdAt])
+}
+
+// --------------------- Awards, notifications, audit ------------------------
+
+// Separate from calculated points; never modifies scoring.
+model WeeklyAward {
+  id          String   @id @default(uuid()) @db.Uuid
+  leagueId    String   @db.Uuid
+  gameweekId  String   @db.Uuid
+  playerId    String   @db.Uuid
+  reason      String
+  decidedById String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  league      League   @relation(fields: [leagueId], references: [id])
+  gameweek    Gameweek @relation(fields: [gameweekId], references: [id])
+  player      Player   @relation(fields: [playerId], references: [id])
+
+  @@unique([leagueId, gameweekId])
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  type      String
+  payload   Json
+  dedupeKey String    @unique // makes scheduled sends retry-safe
+  readAt    DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@index([userId, readAt])
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  leagueId     String?  @db.Uuid
+  actorId      String   @db.Uuid
+  action       String
+  resourceType String
+  resourceId   String
+  before       Json?
+  after        Json?
+  requestId    String?
+  createdAt    DateTime @default(now()) @db.Timestamptz
+  league       League?  @relation(fields: [leagueId], references: [id])
+
+  @@index([leagueId, createdAt])
+  @@index([resourceType, resourceId])
+}
