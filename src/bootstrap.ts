@@ -1,9 +1,8 @@
-import { ValidationPipe } from '@nestjs/common';
+import { RequestMethod, ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { AllExceptionsFilter } from './common/http-exception.filter';
 import { requestId } from './common/request-id';
-import { RequestMethod } from '@nestjs/common';
 
 export interface AppOptions {
   trustProxy: number;
@@ -37,7 +36,7 @@ export function configureApp(app: NestExpressApplication, opts: AppOptions): voi
     });
   }
 
-  app.setGlobalPrefix('api/v1');
+  app.setGlobalPrefix('api/v1', { exclude: [{ path: '/', method: RequestMethod.GET }] });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   app.useGlobalFilters(new AllExceptionsFilter());
 }
