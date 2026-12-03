@@ -19,6 +19,7 @@ import { RulesModule } from './rules/rules.module';
 import { ScoringModule } from './scoring/scoring.module';
 import { TeamsModule } from './teams/teams.module';
 import { UsersModule } from './users/users.module';
+import { RootController } from './root.controller';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { UsersModule } from './users/users.module';
     LeaderboardModule,
     NotificationsModule,
     RulesModule,
+    RootController
   ],
   controllers: [HealthController],
 })
