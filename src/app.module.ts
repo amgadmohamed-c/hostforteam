@@ -42,8 +42,7 @@ import { RootController } from './root.controller';
     LeaderboardModule,
     NotificationsModule,
     RulesModule,
-    RootController
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, RootController],
 })
 export class AppModule {}
