@@ -70,7 +70,7 @@ class FormationConfigDto {
 }
 
 class TransfersConfigDto {
-  @ApiProperty({ minimum: 0, maximum: 10 })
+  @ApiProperty({ minimum: 0 })
   freeTransfersPerGameweek!: number;
 
   @ApiProperty({ description: 'Points deducted per transfer beyond the free allowance' })
@@ -81,7 +81,7 @@ class TransfersConfigDto {
 }
 
 class CaptainConfigDto {
-  @ApiProperty({ description: 'Multiplier (basis points) applied to the captain’s points; 200 = x2' })
+  @ApiProperty({ description: 'Multiplier (basis points) applied to the captain’s points; 20000 = x2' })
   captainMultiplierBp!: number;
 
   @ApiProperty({ description: 'Multiplier when the manager captains their own real-player identity' })
@@ -150,7 +150,7 @@ class CardsConfigDto {
   @ApiProperty({ type: () => CardAvailabilityDto, description: 'Which card types are enabled' })
   enabled!: CardAvailabilityDto;
 
-  @ApiProperty({ minimum: 1, maximum: 4 })
+  @ApiProperty({ minimum: 0, maximum: 4 })
   maxActivePerGameweek!: number;
 
   @ApiProperty({

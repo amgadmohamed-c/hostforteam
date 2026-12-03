@@ -1,12 +1,14 @@
 import { z } from 'zod';
-import { BP, CARD_TYPES, POSITIONS, STARTERS_PER_SIDE } from '../common';
+import { CARD_TYPES, POSITIONS, STARTERS_PER_SIDE } from '../common';
 
-const reward = z.number().int().min(0).max(10_000); // centipoints, >= 0
-const penalty = z.number().int().min(-10_000).max(0); // centipoints, <= 0
+const reward = z.number().int().min(0); // centipoints, >= 0
+const penalty = z.number().int().max(0); // centipoints, <= 0
+/** Plain multiplier as people write it: 2 = x2, 1.5 = x1.5, 0.5 = x0.5. */
+const multiplier = z.number().finite().nonnegative();
 const perPosition = <T extends z.ZodTypeAny>(s: T) =>
   z.object({ GK: s, DEF: s, MID: s, ST: s }).strict();
 const cardType = z.enum(CARD_TYPES);
-const minutes = z.number().int().min(0).max(10_080);
+const minutes = z.number().int().min(0);
 
 /**
  * Base shape has NO cross-field refinements so `.deepPartial()` can derive the
@@ -15,7 +17,7 @@ const minutes = z.number().int().min(0).max(10_080);
 export const ruleConfigBaseSchema = z
   .object({
     budget: z
-      .object({ initialBudgetUnits: z.number().int().positive().max(100_000_000) })
+      .object({ initialBudgetUnits: z.number().int().positive() })
       .strict(),
     formation: z
       .object({
@@ -34,17 +36,17 @@ export const ruleConfigBaseSchema = z
       .strict(),
     transfers: z
       .object({
-        freeTransfersPerGameweek: z.number().int().min(0).max(10),
-        extraTransferPenaltyPoints: z.number().int().min(0).max(100),
+        freeTransfersPerGameweek: z.number().int().min(0),
+        extraTransferPenaltyPoints: z.number().int().min(0),
         sellPricePolicy: z.enum(['CURRENT_MARKET_PRICE']),
       })
       .strict(),
     captain: z
       .object({
-        captainMultiplierBp: z.number().int().min(BP).max(50_000),
+        captainMultiplierBp: z.number().int().nonnegative(),
         /** Self-captain: manager captains their OWN real-player identity. Replaces the normal bonus. */
-        selfCaptainMultiplierBp: z.number().int().min(0).max(BP),
-        tripleCaptainMultiplierBp: z.number().int().min(BP).max(100_000),
+        selfCaptainMultiplierBp: z.number().int().nonnegative(),
+        tripleCaptainMultiplierBp: z.number().int().nonnegative(),
         /** STACK: self x triple (penalty preserved). NO_EFFECT: card does nothing for a self-captain. */
         tripleCaptainWithSelfCaptain: z.enum(['STACK', 'NO_EFFECT']),
       })
@@ -75,15 +77,15 @@ export const ruleConfigBaseSchema = z
             BENCH_BOOST: z.boolean(),
           })
           .strict(),
-        maxActivePerGameweek: z.number().int().min(1).max(4),
+        maxActivePerGameweek: z.number().int().min(0).max(CARD_TYPES.length),
         incompatiblePairs: z.array(z.tuple([cardType, cardType])),
       })
       .strict(),
     market: z
       .object({
-        updateIntervalDays: z.number().int().min(7).max(60),
-        priceAdjustmentBp: z.number().int().min(1).max(2_500),
-        maxSingleAdjustmentBp: z.number().int().min(1).max(2_500),
+        updateIntervalDays: z.number().int().min(1),
+        priceAdjustmentBp: z.number().int().min(0),
+        maxSingleAdjustmentBp: z.number().int().min(0),
         minPriceUnits: z.number().int().positive(),
         maxPriceUnits: z.number().int().positive(),
         /** Avg base points per match in the period: >= upper => rise, <= lower => fall. */
@@ -121,10 +123,6 @@ export const ruleConfigSchema = ruleConfigBaseSchema.superRefine((c, ctx) => {
   if (sumMax < c.formation.startersCount)
     bad(['formation', 'positionConstraints', 'starters'], `maximums sum to ${sumMax}, too few to fill ${c.formation.startersCount} starters`);
 
-  // --- captain ---
-  if (c.captain.tripleCaptainMultiplierBp < c.captain.captainMultiplierBp)
-    bad(['captain', 'tripleCaptainMultiplierBp'], 'Triple Captain must not be weaker than the normal captain multiplier');
-
   // --- cards ---
   const seen = new Set<string>();
   c.cards.incompatiblePairs.forEach(([a, b], i) => {
@@ -139,8 +137,6 @@ export const ruleConfigSchema = ruleConfigBaseSchema.superRefine((c, ctx) => {
     bad(['market', 'minPriceUnits'], 'minPriceUnits must be < maxPriceUnits');
   if (c.market.lowerThresholdCentipoints >= c.market.upperThresholdCentipoints)
     bad(['market', 'lowerThresholdCentipoints'], 'lower threshold must be < upper threshold');
-  if (c.market.maxSingleAdjustmentBp < c.market.priceAdjustmentBp)
-    bad(['market', 'maxSingleAdjustmentBp'], 'maxSingleAdjustmentBp must be >= priceAdjustmentBp');
   if (c.market.minPriceUnits * c.formation.startersCount > c.budget.initialBudgetUnits)
     bad(['budget', 'initialBudgetUnits'], 'budget cannot afford a full squad of minimum-priced players');
 
@@ -153,5 +149,41 @@ export const ruleConfigSchema = ruleConfigBaseSchema.superRefine((c, ctx) => {
 });
 
 export type RuleConfig = z.infer<typeof ruleConfigSchema>;
-export const ruleOverrideSchema = ruleConfigBaseSchema.deepPartial();
-export type RuleOverride = z.infer<typeof ruleOverrideSchema>;
+
+/** Canonical override shape: multipliers are always basis points here. */
+const ruleOverrideBaseSchema = ruleConfigBaseSchema.deepPartial();
+export type RuleOverride = z.infer<typeof ruleOverrideBaseSchema>;
+
+/**
+ * Accepted override shape. Captain multipliers may be written either as a plain multiplier
+ * (`captainMultiplier: 2`) or as basis points (`captainMultiplierBp: 20000`). The resolver
+ * normalises both to integer basis points before merging.
+ */
+const captainOverrideSchema = z
+  .object({
+    captainMultiplierBp: z.number().int().nonnegative().optional(),
+    selfCaptainMultiplierBp: z.number().int().nonnegative().optional(),
+    tripleCaptainMultiplierBp: z.number().int().nonnegative().optional(),
+    captainMultiplier: multiplier.optional(),
+    selfCaptainMultiplier: multiplier.optional(),
+    tripleCaptainMultiplier: multiplier.optional(),
+    tripleCaptainWithSelfCaptain: z.enum(['STACK', 'NO_EFFECT']).optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    const pairs = [
+      ['captainMultiplier', 'captainMultiplierBp'],
+      ['selfCaptainMultiplier', 'selfCaptainMultiplierBp'],
+      ['tripleCaptainMultiplier', 'tripleCaptainMultiplierBp'],
+    ] as const;
+    for (const [plain, bp] of pairs)
+      if (v[plain] !== undefined && v[bp] !== undefined)
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [plain],
+          message: `provide either ${plain} (e.g. 2) or ${bp} (e.g. 20000), not both`,
+        });
+  });
+
+export const ruleOverrideSchema = ruleOverrideBaseSchema.extend({ captain: captainOverrideSchema.optional() });
+export type RuleOverrideInput = z.infer<typeof ruleOverrideSchema>;

@@ -32,7 +32,7 @@ describe('rule configuration', () => {
     ['negative free transfers', { transfers: { freeTransfersPerGameweek: -1 } }],
     ['positive penalty value', { scoring: { yellowCard: 100 } }],
     ['negative reward value', { scoring: { assist: -1 } }],
-    ['adjustment above bounds', { market: { priceAdjustmentBp: 9_999 } }],
+    ['negative price adjustment', { market: { priceAdjustmentBp: -1 } }],
     ['self-incompatible card pair', { cards: { incompatiblePairs: [['WILDCARD', 'WILDCARD']] } }],
   ])('rejects %s', (_n, o) => {
     expect(() => resolveRuleConfig(DEFAULT_RULE_CONFIG, o)).toThrow(RuleConfigValidationError);
@@ -56,6 +56,39 @@ describe('rule configuration', () => {
 
   it('rejects inconsistent deadlines', () => {
     expect(() => resolveRuleConfig(DEFAULT_RULE_CONFIG, { deadlines: { captainLockMinutesBeforeFirstMatch: 120 } })).toThrow(/captain lock/);
+  });
+
+  it('accepts captain multipliers as plain numbers and converts them to basis points', () => {
+    const r = resolveRuleConfig(DEFAULT_RULE_CONFIG, {
+      captain: { captainMultiplier: 2, selfCaptainMultiplier: 0.5, tripleCaptainMultiplier: 2.5 },
+    });
+    expect(r.captain.captainMultiplierBp).toBe(20_000);
+    expect(r.captain.selfCaptainMultiplierBp).toBe(5_000);
+    expect(r.captain.tripleCaptainMultiplierBp).toBe(25_000);
+  });
+
+  it('still accepts explicit basis points, including below x1', () => {
+    const r = resolveRuleConfig(DEFAULT_RULE_CONFIG, { captain: { captainMultiplierBp: 5_000 } });
+    expect(r.captain.captainMultiplierBp).toBe(5_000);
+  });
+
+  it('rejects sending both the plain and basis-point form of the same multiplier', () => {
+    expect(() =>
+      resolveRuleConfig(DEFAULT_RULE_CONFIG, { captain: { captainMultiplier: 2, captainMultiplierBp: 20_000 } }),
+    ).toThrow(/not both/);
+  });
+
+  it('does not impose arbitrary caps on configurable values', () => {
+    const r = resolveRuleConfig(DEFAULT_RULE_CONFIG, {
+      budget: { initialBudgetUnits: 1_000_000_000 },
+      transfers: { freeTransfersPerGameweek: 99 },
+      scoring: { assist: 50_000, yellowCard: -50_000 },
+      captain: { captainMultiplier: 1.5, tripleCaptainMultiplier: 1.2 },
+      market: { priceAdjustmentBp: 9_999, maxSingleAdjustmentBp: 9_999 },
+    });
+    expect(r.budget.initialBudgetUnits).toBe(1_000_000_000);
+    expect(r.transfers.freeTransfersPerGameweek).toBe(99);
+    expect(r.captain.tripleCaptainMultiplierBp).toBe(12_000);
   });
 
   it('snapshot hash is key-order independent and change-sensitive', () => {

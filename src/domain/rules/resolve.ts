@@ -1,7 +1,8 @@
 import { createHash } from 'crypto';
 import { ZodIssue } from 'zod';
+import { BP } from '../common';
 import { DomainError } from '../errors';
-import { RuleConfig, RuleOverride, ruleConfigSchema, ruleOverrideSchema } from './schema';
+import { RuleConfig, RuleOverride, RuleOverrideInput, ruleConfigSchema, ruleOverrideSchema } from './schema';
 
 export class RuleConfigValidationError extends DomainError {
   constructor(stage: 'override' | 'resolved', issues: ZodIssue[]) {
@@ -28,10 +29,33 @@ export function deepMerge<T>(base: T, override: unknown): T {
   return out as T;
 }
 
+const CAPTAIN_MULTIPLIER_PAIRS = [
+  ['captainMultiplier', 'captainMultiplierBp'],
+  ['selfCaptainMultiplier', 'selfCaptainMultiplierBp'],
+  ['tripleCaptainMultiplier', 'tripleCaptainMultiplierBp'],
+] as const;
+
+/** Converts plain multipliers (`2` = x2) to canonical integer basis points (`20000`). */
+function normalizeOverride(input: RuleOverrideInput): RuleOverride {
+  const { captain, ...rest } = input;
+  if (!captain) return rest as RuleOverride;
+
+  const normalized: Record<string, unknown> = { ...captain };
+  for (const [plain, bp] of CAPTAIN_MULTIPLIER_PAIRS) {
+    const value = normalized[plain];
+    if (typeof value === 'number') {
+      normalized[bp] = Math.round(value * BP);
+      delete normalized[plain];
+    }
+  }
+  const hasKeys = Object.keys(normalized).length > 0;
+  return (hasKeys ? { ...rest, captain: normalized } : rest) as RuleOverride;
+}
+
 export function validateOverride(override: unknown): RuleOverride {
   const r = ruleOverrideSchema.safeParse(override ?? {});
   if (!r.success) throw new RuleConfigValidationError('override', r.error.issues);
-  return r.data;
+  return normalizeOverride(r.data);
 }
 
 export function validateRuleConfig(config: unknown): RuleConfig {
