@@ -33,29 +33,24 @@ describe('rule configuration', () => {
     ['positive penalty value', { scoring: { yellowCard: 100 } }],
     ['negative reward value', { scoring: { assist: -1 } }],
     ['negative price adjustment', { market: { priceAdjustmentBp: -1 } }],
-    ['self-incompatible card pair', { cards: { incompatiblePairs: [['WILDCARD', 'WILDCARD']] } }],
-  ])('rejects %s', (_n, o) => {
+  ])('rejects invalid shape: %s', (_n, o) => {
     expect(() => resolveRuleConfig(DEFAULT_RULE_CONFIG, o)).toThrow(RuleConfigValidationError);
   });
 
-  it('rejects positional minimums that 5 starters cannot satisfy', () => {
-    const o = { formation: { positionConstraints: { enabled: true, starters: { GK: { min: 2 }, DEF: { min: 2 }, MID: { min: 2 } } } } };
-    expect(() => resolveRuleConfig(DEFAULT_RULE_CONFIG, o)).toThrow(/minimums sum to 6/);
-  });
-
-  it('rejects min > max and maxima that cannot fill the formation', () => {
-    expect(() => resolveRuleConfig(DEFAULT_RULE_CONFIG, { formation: { positionConstraints: { starters: { GK: { min: 3, max: 1 } } } } })).toThrow(/min \(3\) > max \(1\)/);
-    const tight = { GK: { max: 1 }, DEF: { max: 1 }, MID: { max: 1 }, ST: { max: 1 } };
-    expect(() => resolveRuleConfig(DEFAULT_RULE_CONFIG, { formation: { positionConstraints: { starters: tight } } })).toThrow(/too few to fill/);
-  });
-
-  it('validates the RESOLVED config, not just the override', () => {
-    // each field is individually legal, but together the budget cannot buy a squad
-    expect(() => resolveRuleConfig(DEFAULT_RULE_CONFIG, { budget: { initialBudgetUnits: 100 } })).toThrow(/cannot afford/);
-  });
-
-  it('rejects inconsistent deadlines', () => {
-    expect(() => resolveRuleConfig(DEFAULT_RULE_CONFIG, { deadlines: { captainLockMinutesBeforeFirstMatch: 120 } })).toThrow(/captain lock/);
+  it('accepts admin rules even when they are cross-field-inconsistent', () => {
+    const r = resolveRuleConfig(DEFAULT_RULE_CONFIG, {
+      budget: { initialBudgetUnits: 100 }, // cannot afford a min-price squad
+      formation: { positionConstraints: { enabled: true, starters: { GK: { min: 3, max: 1 } } } }, // min > max
+      cards: { incompatiblePairs: [['WILDCARD', 'WILDCARD']] }, // self-incompatible
+      market: { minPriceUnits: 99_999, maxPriceUnits: 1 }, // min >= max
+      deadlines: { captainLockMinutesBeforeFirstMatch: 120 }, // closes before the transfer lock
+    });
+    expect(r.budget.initialBudgetUnits).toBe(100);
+    expect(r.formation.positionConstraints.starters.GK).toEqual({ min: 3, max: 1 });
+    expect(r.cards.incompatiblePairs).toEqual([['WILDCARD', 'WILDCARD']]);
+    expect(r.market.minPriceUnits).toBe(99_999);
+    expect(r.market.maxPriceUnits).toBe(1);
+    expect(r.deadlines.captainLockMinutesBeforeFirstMatch).toBe(120);
   });
 
   it('accepts captain multipliers as plain numbers and converts them to basis points', () => {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CARD_TYPES, POSITIONS, STARTERS_PER_SIDE } from '../common';
+import { CARD_TYPES, STARTERS_PER_SIDE } from '../common';
 
 const reward = z.number().int().min(0); // centipoints, >= 0
 const penalty = z.number().int().max(0); // centipoints, <= 0
@@ -104,49 +104,13 @@ export const ruleConfigBaseSchema = z
   })
   .strict();
 
-export const ruleConfigSchema = ruleConfigBaseSchema.superRefine((c, ctx) => {
-  const bad = (path: (string | number)[], message: string) =>
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path, message });
-
-  // --- positional constraints must be satisfiable by exactly 5 starters ---
-  const pc = c.formation.positionConstraints.starters;
-  let sumMin = 0;
-  let sumMax = 0;
-  for (const p of POSITIONS) {
-    const { min, max } = pc[p];
-    if (min > max) bad(['formation', 'positionConstraints', 'starters', p], `${p}: min (${min}) > max (${max})`);
-    sumMin += min;
-    sumMax += max;
-  }
-  if (sumMin > c.formation.startersCount)
-    bad(['formation', 'positionConstraints', 'starters'], `required minimums sum to ${sumMin}, more than ${c.formation.startersCount} starters`);
-  if (sumMax < c.formation.startersCount)
-    bad(['formation', 'positionConstraints', 'starters'], `maximums sum to ${sumMax}, too few to fill ${c.formation.startersCount} starters`);
-
-  // --- cards ---
-  const seen = new Set<string>();
-  c.cards.incompatiblePairs.forEach(([a, b], i) => {
-    if (a === b) bad(['cards', 'incompatiblePairs', i], `card ${a} cannot be incompatible with itself`);
-    const key = [a, b].sort().join('|');
-    if (seen.has(key)) bad(['cards', 'incompatiblePairs', i], `duplicate incompatible pair ${key}`);
-    seen.add(key);
-  });
-
-  // --- market bounds ---
-  if (c.market.minPriceUnits >= c.market.maxPriceUnits)
-    bad(['market', 'minPriceUnits'], 'minPriceUnits must be < maxPriceUnits');
-  if (c.market.lowerThresholdCentipoints >= c.market.upperThresholdCentipoints)
-    bad(['market', 'lowerThresholdCentipoints'], 'lower threshold must be < upper threshold');
-  if (c.market.minPriceUnits * c.formation.startersCount > c.budget.initialBudgetUnits)
-    bad(['budget', 'initialBudgetUnits'], 'budget cannot afford a full squad of minimum-priced players');
-
-  // --- deadlines: captain/card changes may not close earlier than the market ---
-  const d = c.deadlines;
-  if (d.captainLockMinutesBeforeFirstMatch > d.transferLockMinutesBeforeFirstMatch)
-    bad(['deadlines', 'captainLockMinutesBeforeFirstMatch'], 'captain lock may not close before the transfer lock');
-  if (d.cardActivationLockMinutesBeforeFirstMatch > d.transferLockMinutesBeforeFirstMatch)
-    bad(['deadlines', 'cardActivationLockMinutesBeforeFirstMatch'], 'card lock may not close before the transfer lock');
-});
+/**
+ * Admin overrides are authoritative: we validate the SHAPE/TYPES (so the engine never gets
+ * NaN, strings, missing fields or unknown keys) but do NOT impose cross-field policy such as
+ * budget-vs-price affordability, threshold ordering, formation satisfiability or deadline order.
+ * Admins own those product decisions.
+ */
+export const ruleConfigSchema = ruleConfigBaseSchema;
 
 export type RuleConfig = z.infer<typeof ruleConfigSchema>;
 

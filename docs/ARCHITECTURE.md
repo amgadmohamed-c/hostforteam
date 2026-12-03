@@ -53,7 +53,8 @@ basis points; no floats anywhere in budget/scoring. Historical entities are arch
 ## 3. Configuration design
 `global defaults -> validated league override -> validated resolved config -> immutable versioned snapshot`.
 - Override schema is derived from the base schema (`deepPartial`) and is `.strict()`: unknown keys rejected.
-- Cross-field rules (positional satisfiability, deadline order, market bounds, affordability) run on the **resolved** config.
+- Validation covers **shape and types only** (integers, enums, required fields). Admin rules are authoritative: there are no cross-field policy gates (affordability, threshold/market ordering, formation satisfiability, deadline order), so an admin can publish any values they choose.
+- Captain multipliers may be supplied as plain numbers (`captainMultiplier: 2` = x2) or basis points (`captainMultiplierBp: 20000`); they are normalised to integer basis points.
 - Every published resolution is stored in `RuleConfigurationVersion` with a canonical SHA-256; DB trigger blocks UPDATE/DELETE.
 - A gameweek stores `ruleVersionId`; scoring/transfers read only that version, so old results stay reproducible.
 - Applies-to policy: a change creates a new version used by gameweeks created afterwards. An unlocked, not-yet-started gameweek may be re-pointed to the new version by an owner action (audited); locked/finalized gameweeks never are.

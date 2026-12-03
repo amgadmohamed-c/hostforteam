@@ -49,7 +49,7 @@ describe('RuleVersionsService.publish', () => {
   it('rejects unknown keys and invalid resolved configs without writing anything', async () => {
     const { svc, versions } = fake();
     await expect(svc.publish('L', 'U', { nonsense: 1 })).rejects.toMatchObject({ code: 'RULE_CONFIG_INVALID' });
-    await expect(svc.publish('L', 'U', { market: { minPriceUnits: 999999 } })).rejects.toMatchObject({ code: 'RULE_CONFIG_INVALID' });
+    await expect(svc.publish('L', 'U', { market: { minPriceUnits: -1 } })).rejects.toMatchObject({ code: 'RULE_CONFIG_INVALID' });
     expect(versions).toHaveLength(0);
   });
   it('preview resolves without persisting', async () => {
