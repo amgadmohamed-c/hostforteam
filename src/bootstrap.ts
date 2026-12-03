@@ -3,6 +3,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { AllExceptionsFilter } from './common/http-exception.filter';
 import { requestId } from './common/request-id';
+import { RequestMethod } from '@nestjs/common';
 
 export interface AppOptions {
   trustProxy: number;
