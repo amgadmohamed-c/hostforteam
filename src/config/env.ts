@@ -12,7 +12,7 @@ export const envSchema = z
     ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(15 * 60),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
     /** Where the web app lives; email links point here, e.g. https://app.example.com */
-    APP_BASE_URL: z.string().url().default('http://localhost:5173'),
+    APP_BASE_URL: z.string().url().default('https://fronthost.vercel.app'),
     /** smtp://user:pass@host:587 or smtps://... ; unset (or empty) = tokens are only logged (dev) */
     SMTP_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
     MAIL_FROM: z.string().min(3).default('Fantasy El Regala <no-reply@localhost>'),
@@ -32,6 +32,9 @@ export const envSchema = z
     }
     if (env.NODE_ENV === 'production' && !env.SMTP_URL) {
       ctx.addIssue({ code: 'custom', path: ['SMTP_URL'], message: 'SMTP_URL is required in production (verification and reset emails)' });
+    }
+    if (env.NODE_ENV === 'production' && ['localhost', '127.0.0.1', '::1'].includes(new URL(env.APP_BASE_URL).hostname)) {
+      ctx.addIssue({ code: 'custom', path: ['APP_BASE_URL'], message: 'APP_BASE_URL points at localhost in production; verification/reset email links would be unusable' });
     }
     if (env.NODE_ENV === 'production' && env.CORS_ORIGINS.split(',').some((o) => o.trim() === '*')) {
       ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: 'wildcard CORS is not allowed in production' });
