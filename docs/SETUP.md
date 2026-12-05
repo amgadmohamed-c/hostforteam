@@ -113,7 +113,7 @@ curl -s -X POST $B/leagues/$LID/activate -H "$A"                  # also publish
 ```
 Optional: change a rule first with `PUT $B/leagues/$LID/rules/overrides -d '{"overrides":{"transfers":{"freeTransfersPerGameweek":2}}}'` (preview with `POST .../rules/preview`).
 
-**Players (admin).** Prices are units (1 credit = 100); ratings are hundredths (650 = 6.50).
+**Players (admin).** Prices are decimal units (1 credit = 100; `10.5` is allowed); ratings are hundredths (650 = 6.50).
 ```bash
 P=()
 for n in $(seq 1 12); do

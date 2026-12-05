@@ -12,7 +12,7 @@ ALTER TABLE "Player"      ADD CONSTRAINT player_positions_differ
   CHECK ("secondaryPosition" IS NULL OR "secondaryPosition" <> "primaryPosition");
 ALTER TABLE "Transfer"    ADD CONSTRAINT transfer_budget_after_nonneg CHECK ("budgetAfterUnits" >= 0);
 ALTER TABLE "Transfer"    ADD CONSTRAINT transfer_delta_consistent
-  CHECK ("budgetAfterUnits" - "budgetBeforeUnits" = "budgetDeltaUnits");
+  CHECK (round(("budgetAfterUnits" - "budgetBeforeUnits")::numeric, 6) = round("budgetDeltaUnits"::numeric, 6));
 ALTER TABLE "Transfer"    ADD CONSTRAINT transfer_has_player
   CHECK ("playerInId" IS NOT NULL OR "playerOutId" IS NOT NULL);
 

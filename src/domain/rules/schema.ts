@@ -86,8 +86,8 @@ export const ruleConfigBaseSchema = z
         updateIntervalDays: z.number().int().min(1),
         priceAdjustmentBp: z.number().int().min(0),
         maxSingleAdjustmentBp: z.number().int().min(0),
-        minPriceUnits: z.number().int().positive(),
-        maxPriceUnits: z.number().int().positive(),
+        minPriceUnits: z.number().positive(),
+        maxPriceUnits: z.number().positive(),
         /** Avg base points per match in the period: >= upper => rise, <= lower => fall. */
         upperThresholdCentipoints: z.number().int(),
         lowerThresholdCentipoints: z.number().int(),

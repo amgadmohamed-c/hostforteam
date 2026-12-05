@@ -35,9 +35,14 @@ describe('transfer policy', () => {
     expect(computeTransfer({ ...base, playerInPriceUnits: 1_700 }).budgetAfterUnits).toBe(0);
   });
 
-  it('rejects floats and negatives (no floating-point money)', () => {
-    expect(() => computeTransfer({ ...base, playerInPriceUnits: 10.5 })).toThrow();
+  it('accepts fractional player prices', () => {
+    const r = computeTransfer({ ...base, playerInPriceUnits: 10.5 });
+    expect(r).toMatchObject({ budgetAfterUnits: 1_689.5, budgetDeltaUnits: 689.5 });
+  });
+
+  it('rejects negatives and non-finite money', () => {
     expect(() => computeTransfer({ ...base, budgetUnits: -1 })).toThrow();
+    expect(() => computeTransfer({ ...base, playerInPriceUnits: Number.NaN })).toThrow();
     expect(() => computeTransfer({ ...base, playerInPriceUnits: null, playerOutPriceUnits: null })).toThrow();
   });
 });

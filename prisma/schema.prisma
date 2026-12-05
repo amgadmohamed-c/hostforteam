@@ -241,7 +241,7 @@ model Player {
   primaryPosition   Position
   secondaryPosition Position?
   ratingCenti       Int
-  priceUnits        Int
+  priceUnits        Float
   source            PlayerSource
   eligibility       PlayerEligibility @default(ELIGIBLE)
   createdAt         DateTime          @default(now()) @db.Timestamptz
@@ -392,7 +392,7 @@ model FantasyTeam {
   leagueId    String   @db.Uuid
   ownerId     String   @db.Uuid
   name        String
-  budgetUnits Int // CHECK >= 0 in integrity.sql
+  budgetUnits Float // CHECK >= 0 in integrity.sql; fractional when player prices are decimal
   version     Int      @default(0) // optimistic concurrency token
   createdAt   DateTime @default(now()) @db.Timestamptz
   league      League   @relation(fields: [leagueId], references: [id])
@@ -456,11 +456,11 @@ model Transfer {
   gameweekId        String   @db.Uuid
   playerInId        String?  @db.Uuid
   playerOutId       String?  @db.Uuid
-  priceInUnits      Int?
-  priceOutUnits     Int?
-  budgetBeforeUnits Int
-  budgetAfterUnits  Int
-  budgetDeltaUnits  Int
+  priceInUnits      Float?
+  priceOutUnits     Float?
+  budgetBeforeUnits Float
+  budgetAfterUnits  Float
+  budgetDeltaUnits  Float
   consumesTransfer  Boolean
   isFree            Boolean
   penaltyPoints     Int
@@ -711,8 +711,8 @@ model PlayerPriceHistory {
   id             String   @id @default(uuid()) @db.Uuid
   playerId       String   @db.Uuid
   marketUpdateId String?  @db.Uuid
-  oldPriceUnits  Int
-  newPriceUnits  Int
+  oldPriceUnits  Float
+  newPriceUnits  Float
   reason         String
   changedById    String?  @db.Uuid
   createdAt      DateTime @default(now()) @db.Timestamptz

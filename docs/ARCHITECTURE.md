@@ -11,7 +11,7 @@ Business rules never live in controllers.
 |---|---|---|
 | domain/rules | built + tested | typed config, global defaults, override validation, deterministic resolve, snapshot hash |
 | domain/squad | built + tested | formation + positional-constraint validation |
-| domain/transfers | built + tested | transfer policy, budget math (integer units) |
+| domain/transfers | built + tested | transfer policy, budget math (decimal units) |
 | domain/scoring | built + tested | per-position scoring, self-captain, Triple Captain, Bench Boost, rounding |
 | prisma (schema + integrity.sql) | schema validated; SQL **not yet executed** | 40-ish models, DB-level invariants |
 | health, rules (defaults endpoint) | built | |
@@ -47,13 +47,14 @@ erDiagram
   MatchStatistic ||--o{ PlayerPoints : "scored (versioned)"
   FantasyTeam ||--o{ TeamGameweekPoints : "scored (versioned)"
 ```
-Conventions: money = integer units (1 credit = 100); points = integer centipoints; multipliers = integer
-basis points; no floats anywhere in budget/scoring. Historical entities are archived, not deleted.
+Conventions: money = decimal units (1 credit = 100; player prices and therefore team budgets may be
+fractional); points = integer centipoints; multipliers = integer basis points. Historical entities are
+archived, not deleted.
 
 ## 3. Configuration design
 `global defaults -> validated league override -> validated resolved config -> immutable versioned snapshot`.
 - Override schema is derived from the base schema (`deepPartial`) and is `.strict()`: unknown keys rejected.
-- Validation covers **shape and types only** (integers, enums, required fields). Admin rules are authoritative: there are no cross-field policy gates (affordability, threshold/market ordering, formation satisfiability, deadline order), so an admin can publish any values they choose.
+- Validation covers **shape and types only** (numbers where decimals are allowed, integers elsewhere, enums, required fields). Admin rules are authoritative: there are no cross-field policy gates (affordability, threshold/market ordering, formation satisfiability, deadline order), so an admin can publish any values they choose.
 - Captain multipliers may be supplied as plain numbers (`captainMultiplier: 2` = x2) or basis points (`captainMultiplierBp: 20000`); they are normalised to integer basis points.
 - Every published resolution is stored in `RuleConfigurationVersion` with a canonical SHA-256; DB trigger blocks UPDATE/DELETE.
 - A gameweek stores `ruleVersionId`; scoring/transfers read only that version, so old results stay reproducible.

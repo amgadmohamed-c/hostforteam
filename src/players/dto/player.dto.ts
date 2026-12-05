@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { ApplicationStatus, LinkRequestStatus, Position, PlayerEligibility } from '@prisma/client';
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 export class CreatePlayerDto {
   @IsString() @MinLength(2) @MaxLength(60) name!: string;
@@ -8,8 +8,8 @@ export class CreatePlayerDto {
   @IsOptional() @IsEnum(Position) secondaryPosition?: Position;
   /** hundredths on a 0-10 scale: 650 = 6.50 */
   @IsInt() @Min(0) @Max(1000) ratingCenti!: number;
-  /** 1 credit = 100 units */
-  @IsInt() @Min(0) priceUnits!: number;
+  /** 1 credit = 100 units; decimals are allowed (e.g. 10.5) */
+  @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) priceUnits!: number;
   @IsOptional() @IsUUID() linkedUserId?: string;
 }
 export class UpdatePlayerDto {
@@ -18,7 +18,7 @@ export class UpdatePlayerDto {
   /** send null to clear */
   @IsOptional() @IsEnum(Position) secondaryPosition?: Position | null;
   @IsOptional() @IsInt() @Min(0) @Max(1000) ratingCenti?: number;
-  @IsOptional() @IsInt() @Min(0) priceUnits?: number;
+  @IsOptional() @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) priceUnits?: number;
   @IsOptional() @IsEnum(PlayerEligibility) eligibility?: PlayerEligibility;
   @IsOptional() @IsString() @MaxLength(200) reason?: string;
 }
@@ -39,7 +39,7 @@ export class ApproveApplicationDto {
   @IsEnum(Position) primaryPosition!: Position;
   @IsOptional() @IsEnum(Position) secondaryPosition?: Position;
   @IsInt() @Min(0) @Max(1000) ratingCenti!: number;
-  @IsInt() @Min(0) priceUnits!: number;
+  @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) priceUnits!: number;
 }
 export class DecisionDto {
   @IsOptional() @IsString() @MaxLength(300) decisionNote?: string;

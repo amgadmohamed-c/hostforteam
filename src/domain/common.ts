@@ -4,7 +4,7 @@ export type Position = (typeof POSITIONS)[number];
 export const CARD_TYPES = ['TRIPLE_CAPTAIN', 'WILDCARD', 'FREE_HIT', 'BENCH_BOOST'] as const;
 export type CardType = (typeof CARD_TYPES)[number];
 
-/** 1 credit = 100 units. All virtual money is integer units. */
+/** 1 credit = 100 units. Virtual money is decimal units (admin player prices may be fractional). */
 export const UNITS_PER_CREDIT = 100;
 /** 1 point = 100 centipoints. All scoring math is integer centipoints. */
 export const CENTIPOINTS_PER_POINT = 100;

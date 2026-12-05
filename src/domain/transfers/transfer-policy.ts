@@ -37,17 +37,21 @@ export class InsufficientBudgetError extends DomainError {
 }
 
 const isNonNegInt = (n: number) => Number.isInteger(n) && n >= 0;
+const isNonNegNumber = (n: number) => Number.isFinite(n) && n >= 0;
+/** Keep fractional money free of binary floating-point noise (matches the DB delta check). */
+const roundMoney = (n: number) => Math.round(n * 1_000_000) / 1_000_000;
 
 export function computeTransfer(i: TransferInput): TransferResult {
-  const nums = [i.budgetUnits, i.transfersAlreadyConsumed, i.freeTransfers, i.extraTransferPenaltyPoints];
-  if (!nums.every(isNonNegInt)) throw new DomainError('INVALID_TRANSFER_INPUT', 'budget/allowance values must be non-negative integers');
+  if (!isNonNegNumber(i.budgetUnits)) throw new DomainError('INVALID_TRANSFER_INPUT', 'budget must be a non-negative number');
+  const ints = [i.transfersAlreadyConsumed, i.freeTransfers, i.extraTransferPenaltyPoints];
+  if (!ints.every(isNonNegInt)) throw new DomainError('INVALID_TRANSFER_INPUT', 'allowance values must be non-negative integers');
   if (i.playerInPriceUnits === null && i.playerOutPriceUnits === null)
     throw new DomainError('INVALID_TRANSFER_INPUT', 'a transfer needs a player in or out');
   for (const p of [i.playerInPriceUnits, i.playerOutPriceUnits])
-    if (p !== null && !isNonNegInt(p)) throw new DomainError('INVALID_TRANSFER_INPUT', 'prices must be non-negative integer units');
+    if (p !== null && !isNonNegNumber(p)) throw new DomainError('INVALID_TRANSFER_INPUT', 'prices must be non-negative numbers');
 
-  const delta = (i.playerOutPriceUnits ?? 0) - (i.playerInPriceUnits ?? 0);
-  const after = i.budgetUnits + delta;
+  const delta = roundMoney((i.playerOutPriceUnits ?? 0) - (i.playerInPriceUnits ?? 0));
+  const after = roundMoney(i.budgetUnits + delta);
   if (after < 0) throw new InsufficientBudgetError(-after);
 
   const buys = i.playerInPriceUnits !== null;

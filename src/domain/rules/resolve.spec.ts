@@ -37,6 +37,12 @@ describe('rule configuration', () => {
     expect(() => resolveRuleConfig(DEFAULT_RULE_CONFIG, o)).toThrow(RuleConfigValidationError);
   });
 
+  it('accepts fractional market price bounds', () => {
+    const r = resolveRuleConfig(DEFAULT_RULE_CONFIG, { market: { minPriceUnits: 9.5, maxPriceUnits: 40.25 } });
+    expect(r.market.minPriceUnits).toBe(9.5);
+    expect(r.market.maxPriceUnits).toBe(40.25);
+  });
+
   it('accepts admin rules even when they are cross-field-inconsistent', () => {
     const r = resolveRuleConfig(DEFAULT_RULE_CONFIG, {
       budget: { initialBudgetUnits: 100 }, // cannot afford a min-price squad

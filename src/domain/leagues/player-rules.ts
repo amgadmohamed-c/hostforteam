@@ -13,8 +13,8 @@ export function assertPlayerNumbers(ratingCenti: number, priceUnits: number): vo
   if (!Number.isInteger(ratingCenti) || ratingCenti < RATING_MIN || ratingCenti > RATING_MAX) {
     throw new DomainError('INVALID_RATING', `ratingCenti must be an integer in ${RATING_MIN}..${RATING_MAX}`, 422);
   }
-  if (!Number.isInteger(priceUnits) || priceUnits < 0 || priceUnits > PRICE_MAX_UNITS) {
-    throw new DomainError('INVALID_PRICE', `priceUnits must be an integer in 0..${PRICE_MAX_UNITS}`, 422);
+  if (!Number.isFinite(priceUnits) || priceUnits < 0 || priceUnits > PRICE_MAX_UNITS) {
+    throw new DomainError('INVALID_PRICE', `priceUnits must be a number in 0..${PRICE_MAX_UNITS}`, 422);
   }
 }
 
