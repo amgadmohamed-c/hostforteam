@@ -5,9 +5,15 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { configureApp, parseOrigins } from './bootstrap';
+import { ensureMoneyColumnsAreFloats } from './prisma/ensure-money-schema';
+import { PrismaService } from './prisma/prisma.service';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Hosts that start this file directly skip `prisma migrate deploy`; make sure
+  // the decimal-price columns exist before accepting requests.
+  await ensureMoneyColumnsAreFloats(app.get(PrismaService));
 
   // CORS_ALLOW_ALL=true -> accept requests from any origin (reflects the caller's Origin header)
   const allowAllOrigins = process.env.CORS_ALLOW_ALL === 'true';

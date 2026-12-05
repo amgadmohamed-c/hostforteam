@@ -28,6 +28,8 @@ describe('players + applications + link-requests (HTTP)', () => {
     // admin paths
     const renamed = await h.http().patch(`/api/v1/leagues/${league.id}/players/${playerId}`).set(h.auth(owner)).send({ name: 'Renamed Star' }).expect(200);
     expect(renamed.body.name).toBe('Renamed Star');
+    const repriced = await h.http().patch(`/api/v1/leagues/${league.id}/players/${playerId}`).set(h.auth(owner)).send({ priceUnits: '13.70' }).expect(200);
+    expect(repriced.body.priceUnits).toBe(13.7);
     await h.http().post(`/api/v1/leagues/${league.id}/players/${playerId}/archive`).set(h.auth(owner)).send({ reason: 'retired' }).expect(200);
   });
 
@@ -48,8 +50,9 @@ describe('players + applications + link-requests (HTTP)', () => {
     await h.http().get(`/api/v1/leagues/${league.id}/applications`).set(h.auth(member)).expect(403);
     const all = await h.http().get(`/api/v1/leagues/${league.id}/applications`).set(h.auth(owner)).expect(200);
     expect(Array.isArray(all.body) ? all.body.length : 1).toBeGreaterThan(0);
-    const approved = await h.http().post(`/api/v1/leagues/${league.id}/applications/${app.body.id}/approve`).set(h.auth(owner)).send({ name: 'Approved Player', primaryPosition: 'ST', ratingCenti: 700, priceUnits: 1200 }).expect(200);
+    const approved = await h.http().post(`/api/v1/leagues/${league.id}/applications/${app.body.id}/approve`).set(h.auth(owner)).send({ name: 'Approved Player', primaryPosition: 'ST', ratingCenti: 910, priceUnits: 13.7 }).expect(200);
     expect(approved.body).toBeDefined();
+    expect(approved.body.player.priceUnits).toBe(13.7);
   });
 
   it('an UNVERIFIED member cannot apply (403 EMAIL_NOT_VERIFIED)', async () => {
