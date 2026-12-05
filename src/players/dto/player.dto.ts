@@ -1,6 +1,10 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApplicationStatus, LinkRequestStatus, Position, PlayerEligibility } from '@prisma/client';
 import { IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+
+/** Admin dashboards often send form values as strings ("13.70"); coerce them and leave NaN/empty for validation. */
+const toNumber = ({ value }: { value: unknown }) =>
+  typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
 
 export class CreatePlayerDto {
   @IsString() @MinLength(2) @MaxLength(60) name!: string;
@@ -9,7 +13,7 @@ export class CreatePlayerDto {
   /** hundredths on a 0-10 scale: 650 = 6.50 */
   @IsInt() @Min(0) @Max(1000) ratingCenti!: number;
   /** 1 credit = 100 units; decimals are allowed (e.g. 10.5) */
-  @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) priceUnits!: number;
+  @Transform(toNumber) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) priceUnits!: number;
   @IsOptional() @IsUUID() linkedUserId?: string;
 }
 export class UpdatePlayerDto {
@@ -18,7 +22,7 @@ export class UpdatePlayerDto {
   /** send null to clear */
   @IsOptional() @IsEnum(Position) secondaryPosition?: Position | null;
   @IsOptional() @IsInt() @Min(0) @Max(1000) ratingCenti?: number;
-  @IsOptional() @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) priceUnits?: number;
+  @IsOptional() @Transform(toNumber) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) priceUnits?: number;
   @IsOptional() @IsEnum(PlayerEligibility) eligibility?: PlayerEligibility;
   @IsOptional() @IsString() @MaxLength(200) reason?: string;
 }
@@ -39,7 +43,7 @@ export class ApproveApplicationDto {
   @IsEnum(Position) primaryPosition!: Position;
   @IsOptional() @IsEnum(Position) secondaryPosition?: Position;
   @IsInt() @Min(0) @Max(1000) ratingCenti!: number;
-  @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) priceUnits!: number;
+  @Transform(toNumber) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) priceUnits!: number;
 }
 export class DecisionDto {
   @IsOptional() @IsString() @MaxLength(300) decisionNote?: string;
