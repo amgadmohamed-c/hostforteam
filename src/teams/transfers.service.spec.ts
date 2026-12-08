@@ -86,6 +86,23 @@ describe('TransfersService.execute', () => {
     expect(second.transfer).toMatchObject({ isFree: false, penaltyPoints: DEFAULT_RULE_CONFIG.transfers.extraTransferPenaltyPoints });
   });
 
+  it('credits the player being sold before checking the budget', async () => {
+    // 800 in the bank can't buy p2 (1,500), but selling p1 (1,000) first makes it 300 left: allowed.
+    const { svc, state } = world({ everLocked: true, budget: 800, squad: [{ playerId: 'p1', slot: 'STARTER', assignedPosition: 'MID' }] });
+    const r = await svc.execute('L', 'U', { idempotencyKey: key('r1'), playerOutId: 'p1', playerInId: 'p2' });
+    expect(r.transfer).toMatchObject({ budgetBeforeUnits: 800, budgetAfterUnits: 300, budgetDeltaUnits: -500 });
+    expect(state.team.budgetUnits).toBe(300);
+    expect(state.slots).toEqual([expect.objectContaining({ playerId: 'p2' })]);
+  });
+
+  it('still rejects a replacement the sale cannot pay for, and changes nothing', async () => {
+    // 400 + 1,000 sale = 1,400 < 1,500: short by 100 even after the sale.
+    const { svc, state } = world({ everLocked: true, budget: 400, squad: [{ playerId: 'p1', slot: 'STARTER', assignedPosition: 'MID' }] });
+    await expect(svc.execute('L', 'U', { idempotencyKey: key('r2'), playerOutId: 'p1', playerInId: 'p2' })).rejects.toMatchObject({ code: 'INSUFFICIENT_BUDGET', shortfallUnits: 100 });
+    expect(state.team.budgetUnits).toBe(400);
+    expect(state.slots).toEqual([expect.objectContaining({ playerId: 'p1' })]);
+  });
+
   it('a pure sale consumes nothing', async () => {
     const { svc } = world({ everLocked: true, squad: [{ playerId: 'p1', slot: 'STARTER', assignedPosition: 'MID' }] });
     const r = await svc.execute('L', 'U', { idempotencyKey: key('s'), playerOutId: 'p1' });
