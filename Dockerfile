@@ -35,7 +35,7 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production
-ENV PORT=5000
+ENV PORT=3000
 
 # Copy application files
 COPY --from=build --chown=node:node /app/package*.json ./
@@ -46,12 +46,12 @@ COPY --from=build --chown=node:node /app/prisma ./prisma
 # Run as non-root user
 USER node
 
-# Expose port 5000
-EXPOSE 5000
+# Expose port 3000
+EXPOSE 3000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:5000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 # Apply migrations and start NestJS
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]
